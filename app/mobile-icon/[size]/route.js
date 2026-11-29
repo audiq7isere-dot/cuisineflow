@@ -1,0 +1,2 @@
+import {ImageResponse} from 'next/og';
+export async function GET(request,{params}){const {size}=await params;const n=Number(size);if(![192,512].includes(n))return new Response(null,{status:404});return new ImageResponse(<div style={{display:'flex',alignItems:'center',justifyContent:'center',width:'100%',height:'100%',background:'#172033',color:'white',fontSize:n*.36,fontWeight:700}}>CF</div>,{width:n,height:n});}
