@@ -6,7 +6,7 @@ import ClientsModule from './clients/page';
 import {useEffect,useState} from 'react';import{createClient}from'@supabase/supabase-js';
 const sb=createClient('https://ssukleiuwjqmfruagmwk.supabase.co','sb_publishable_pZrsR-vEyCNYXZdk-qSVbQ_EDD0KwyJ');
 const ORG='573a3535-2fe0-428d-9335-3b61a1ae50d8';
-const tabs=['Tableau de bord','Clients','Devis','Commandes','Factures','Agenda','Congés et absences','Emails','SAV','Prospection','Prospects particuliers','Cockpit commercial','Administrateur'];
+const tabs=['Tableau de bord','Clients','Devis','Commandes','Factures','Agenda','Congés et absences','Emails','SAV','Prospection','Cockpit commercial','Administrateur'];
 const eur=n=>new Intl.NumberFormat('fr-FR',{style:'currency',currency:'EUR'}).format((n||0)/100),d=v=>v?new Date(v).toLocaleDateString('fr-FR'):'—',dt=v=>v?new Date(v).toLocaleString('fr-FR',{dateStyle:'short',timeStyle:'short'}):'—';
 const searchMatch=(query,fields)=>{const norm=v=>String(v??'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().trim();const hay=norm(fields.join(' '));return norm(query).split(/\s+/).filter(Boolean).every(t=>hay.includes(t))};
 const statusFr=v=>({draft:'Brouillon',sent:'Envoyé',accepted:'Accepté',won:'Commande',lost:'Perdu',expired:'Expiré',pending:'En attente'}[(v||'').toLowerCase()]||v||'—');
