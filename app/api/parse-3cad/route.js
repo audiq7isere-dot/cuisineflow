@@ -59,8 +59,23 @@ export async function POST(request){
   // Une extraction simple reste utile pour les coordonnées; l'extraction layout sert aux articles.
   const basic=await pdf(buffer),text=(basic.text||'').replace(/\r/g,'');
   const laid=await pdf(buffer,{pagerender:renderPage}),layoutText=(laid.text||'').replace(/\r/g,'');
-  const start=text.search(/\bCLIENT\s*:/i),tail=start>=0?text.slice(start+text.slice(start).match(/\bCLIENT\s*:/i)[0].length):'';
-  const end=tail.search(/(?:REf\.\s*Client\s*:|Communication\s*:|CARACTERISTIQUES\s+PROJET|TOTALS|Rd\s+HM\s+Code)/i),block=end>=0?tail.slice(0,end):tail.slice(0,1800),raw=block.split('\n').map(clean).filter(Boolean);
+  let clientBlock='';
+  await pdf(buffer,{max:1,pagerender:async page=>{
+    const tc=await page.getTextContent();
+    const cells=tc.items.map(it=>({s:it.str||'',x:it.transform[4],y:it.transform[5]}));
+    const label=cells.find(it=>/^CLIENT\s*:/i.test(it.s.trim()));
+    const right=cells.find(it=>/^TARIF\s*:/i.test(it.s.trim())&&label&&it.x>label.x);
+    if(label){
+      const bottom=cells.find(it=>/^Communication\s*:/i.test(it.s.trim())&&it.y<label.y);
+      const rows=[];
+      for(const it of cells.filter(it=>it.x>=label.x-2&&it.x<(right?.x||label.x+260)-2&&it.y<label.y-2&&it.y>(bottom?.y||label.y-100)+2)){
+        let row=rows.find(r=>Math.abs(r.y-it.y)<2);if(!row){row={y:it.y,items:[]};rows.push(row)}row.items.push(it);
+      }
+      clientBlock=rows.sort((a,b)=>b.y-a.y).map(r=>r.items.sort((a,b)=>a.x-b.x).map(i=>i.s).join(' ')).join('\n');
+    }
+    return '';
+  }});
+  const block=clientBlock,raw=block.split('\n').map(clean).filter(Boolean);
   const email=block.match(/[\w.+-]+@[\w.-]+\.[A-Za-z]{2,}/)?.[0]||'';
   const phone=(block.match(/(?:Tel\.?|Téléphone)\s*[:.]?\s*(\+?\d[\d .()-]{6,20}\d)/i)?.[1]||'').replace(/[ .()-]/g,'');
   const ll=raw.find(x=>/\b\d{5}\s*[- ]\s*[A-Za-zÀ-ÿ]/.test(x))||'',lm=ll.match(/\b(\d{5})\s*[- ]\s*([A-Za-zÀ-ÿ][A-Za-zÀ-ÿ'’ -]*?)(?:\s*\([^)]*\))?$/);
