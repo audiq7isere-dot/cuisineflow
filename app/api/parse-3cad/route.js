@@ -59,19 +59,24 @@ export async function POST(request){
   // Une extraction simple reste utile pour les coordonnées; l'extraction layout sert aux articles.
   const basic=await pdf(buffer),text=(basic.text||'').replace(/\r/g,'');
   const laid=await pdf(buffer,{pagerender:renderPage}),layoutText=(laid.text||'').replace(/\r/g,'');
-  const start=text.search(/CLIENT\s*:/i),tail=start>=0?text.slice(start+text.slice(start).match(/CLIENT\s*:/i)[0].length):text;
-  const end=tail.search(/(?:CARACTERISTIQUES\s+PROJET|TOTALS|Rd\s+HM\s+Code)/i),block=end>=0?tail.slice(0,end):tail.slice(0,1800),raw=block.split('\n').map(clean).filter(Boolean);
-  const email=(raw.find(x=>/[\w.+-]+@[\w.-]+\.[A-Za-z]{2,}/.test(x))||'').match(/[\w.+-]+@[\w.-]+\.[A-Za-z]{2,}/)?.[0]||'';
-  const pl=raw.find(x=>/(?:\+33|0)[1-9](?:[ .-]?\d{2}){4}/.test(x))||'',phone=(pl.match(/(?:\+33|0)[1-9](?:[ .-]?\d{2}){4}/)?.[0]||'').replace(/[ .-]/g,'');
-  const ll=raw.find(x=>/\b\d{5}\s+[A-Za-zÀ-ÿ]/.test(x))||'',lm=ll.match(/\b(\d{5})\s+([A-Za-zÀ-ÿ][A-Za-zÀ-ÿ'’ -]*?)(?:\s*\([^)]*\))?$/);
-  const excluded=x=>/^(?:Nr\.?\s*(?:Server|Client)|Date|REf\.?\s*Client|Tel\.?|e-?mail|CLIENT\s*:)/i.test(x)||/@/.test(x)||/\b\d{5}\b/.test(x)||/(?:\+33|0)[1-9](?:[ .-]?\d{2}){4}/.test(x)||/^\d+$/.test(x);
-  const c=raw.filter(x=>!excluded(x)),address=c.find(x=>/\b(?:rue|avenue|av\.?|all[ée]e|chemin|route|boulevard|bd\.?|impasse|place|lotissement|résidence|residence)\b/i.test(x))||'',ai=address?c.indexOf(address):-1,name=clean((ai>0?c[ai-1]:c.find(x=>/^[A-Za-zÀ-ÿ][A-Za-zÀ-ÿ'’ .-]{1,60}$/.test(x))||'').replace(/^CLIENT\s*:\s*/i,''));
+  const start=text.search(/\bCLIENT\s*:/i),tail=start>=0?text.slice(start+text.slice(start).match(/\bCLIENT\s*:/i)[0].length):'';
+  const end=tail.search(/(?:REf\.\s*Client\s*:|Communication\s*:|CARACTERISTIQUES\s+PROJET|TOTALS|Rd\s+HM\s+Code)/i),block=end>=0?tail.slice(0,end):tail.slice(0,1800),raw=block.split('\n').map(clean).filter(Boolean);
+  const email=block.match(/[\w.+-]+@[\w.-]+\.[A-Za-z]{2,}/)?.[0]||'';
+  const phone=(block.match(/(?:Tel\.?|Téléphone)\s*[:.]?\s*(\+?\d[\d .()-]{6,20}\d)/i)?.[1]||'').replace(/[ .()-]/g,'');
+  const ll=raw.find(x=>/\b\d{5}\s*[- ]\s*[A-Za-zÀ-ÿ]/.test(x))||'',lm=ll.match(/\b(\d{5})\s*[- ]\s*([A-Za-zÀ-ÿ][A-Za-zÀ-ÿ'’ -]*?)(?:\s*\([^)]*\))?$/);
+  const candidate=raw[0]||'';
+  const fullName=/^[\p{L}][\p{L}\p{M}'’ .-]{1,100}$/u.test(candidate)&&! /^(?:TARIF|Date|Vendeur|Communication|CLIENT|CUISINE POUR TOUS)$/i.test(candidate)?candidate:'';
+  const parts=fullName.split(/\s+/).filter(Boolean);
+  let split=0;while(split<parts.length&&parts[split]===parts[split].toLocaleUpperCase('fr-FR'))split++;
+  const name=split>0&&split<parts.length?parts.slice(0,split).join(' '):fullName;
+  const firstName=split>0&&split<parts.length?parts.slice(split).join(' '):'';
+  const address=raw.slice(1).find(x=>/\b(?:rue|avenue|all[ée]e|chemin|route|boulevard|impasse|place|lotissement|résidence)\b/i.test(x)&&!/@/.test(x))||'';
   let items=parseItems(layoutText);if(!items.length)items=parseItems(text);
   // Détecte la TVA réellement imprimée sur le devis 3CAD (10 % ou 20 %) au lieu de forcer 20 %.
   const vatMatches=[...text.matchAll(/(?:TVA|TAXE)(?:\s+À|\s+A)?\s*(?:TAUX)?\s*[:=]?\s*(10|20)(?:[.,]0+)?\s*%/gi)].map(m=>Number(m[1]));
   const vatRate=vatMatches.includes(10)?10:vatMatches.includes(20)?20:(text.match(/\b10(?:[.,]0+)?\s*%/)?10:20);
   items=items.map(it=>({...it,vat:vatRate}));
   const totalTtc=text.match(/TOTAL\s+TVA\s+INCLUE\s*€?\.?\s*([\d\s.,]+)/i)?.[1]||'',discount=text.match(/REMISE\s+GENERALE\s+([\d.,]+)\s*%/i)?.[1]||'',clientNumber=text.match(/Nr\.?\s*Client\s*:\s*(\d+)/i)?.[1]||'',quoteDate=text.match(/Date\s*:\s*(\d{2}\/\d{2}\/\d{4})/i)?.[1]||'';
-  return Response.json({client_name:name,client_address:address,client_postal_code:lm?.[1]||'',client_city:clean(lm?.[2]||''),client_phone:phone,client_email:email,total:totalTtc?money(totalTtc):'',discount:discount?money(discount):'0',client_number:clientNumber,quote_date:quoteDate,vat_rate:vatRate,items,item_count:items.length});
+  return Response.json({client_name:name,client_first_name:firstName,client_address:address,client_postal_code:lm?.[1]||'',client_city:clean(lm?.[2]||''),client_phone:phone,client_email:email,total:totalTtc?money(totalTtc):'',discount:discount?money(discount):'0',client_number:clientNumber,quote_date:quoteDate,vat_rate:vatRate,items,item_count:items.length});
  }catch(error){console.error('3CAD parse error',error);return Response.json({error:'Impossible de lire ce PDF 3CAD.'},{status:500})}
 }
