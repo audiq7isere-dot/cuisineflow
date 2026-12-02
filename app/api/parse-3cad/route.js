@@ -79,12 +79,10 @@ export async function POST(request){
   const email=block.match(/[\w.+-]+@[\w.-]+\.[A-Za-z]{2,}/)?.[0]||'';
   const phone=(block.match(/(?:Tel\.?|Téléphone)\s*[:.]?\s*(\+?\d[\d .()-]{6,20}\d)/i)?.[1]||'').replace(/[ .()-]/g,'');
   const ll=raw.find(x=>/\b\d{5}\s*[- ]\s*[A-Za-zÀ-ÿ]/.test(x))||'',lm=ll.match(/\b(\d{5})\s*[- ]\s*([A-Za-zÀ-ÿ][A-Za-zÀ-ÿ'’ -]*?)(?:\s*\([^)]*\))?$/);
-  const candidate=raw[0]||'';
+  const candidate=(raw[0]||'').replace(/^(.+?)\s+\1$/i,'$1');
   const fullName=/^[\p{L}][\p{L}\p{M}'’ .-]{1,100}$/u.test(candidate)&&! /^(?:TARIF|Date|Vendeur|Communication|CLIENT|CUISINE POUR TOUS)$/i.test(candidate)?candidate:'';
-  const parts=fullName.split(/\s+/).filter(Boolean);
-  let split=0;while(split<parts.length&&parts[split]===parts[split].toLocaleUpperCase('fr-FR'))split++;
-  const name=split>0&&split<parts.length?parts.slice(0,split).join(' '):fullName;
-  const firstName=split>0&&split<parts.length?parts.slice(split).join(' '):'';
+  const name=fullName;
+  const firstName='';
   const address=raw.slice(1).find(x=>/\b(?:rue|avenue|all[ée]e|chemin|route|boulevard|impasse|place|lotissement|résidence)\b/i.test(x)&&!/@/.test(x))||'';
   let items=parseItems(layoutText);if(!items.length)items=parseItems(text);
   // Détecte la TVA réellement imprimée sur le devis 3CAD (10 % ou 20 %) au lieu de forcer 20 %.
