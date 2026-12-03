@@ -9,7 +9,7 @@ export async function GET(request){
  const client=new ImapFlow({host:process.env.IMAP_HOST,port:Number(process.env.IMAP_PORT||993),secure:true,auth:{user:account.imapUser,pass:account.imapPassword},logger:false,connectionTimeout:8000,greetingTimeout:8000,socketTimeout:15000});
  try{
  await client.connect();
- const lock=await client.getMailboxLock('INBOX',{readOnly:true});
+ const lock=await client.getMailboxLock('INBOX',{readOnly:!new URL(request.url).searchParams.has('uid')||new URL(request.url).searchParams.has('part')});
  try{
  const messages=[];
  const count=client.mailbox.exists;
@@ -27,7 +27,8 @@ export async function GET(request){
  const part=new URL(request.url).searchParams.get('part');
  if(part!==null){const a=/^\d+$/.test(part)?parsed.attachments[Number(part)]:null;if(!a)return Response.json({error:'Pièce jointe introuvable'},{status:404});return new Response(a.content,{headers:{'Content-Type':'application/octet-stream','Content-Disposition':"attachment; filename*=UTF-8''"+encodeURIComponent(a.filename||'document'),'Cache-Control':'no-store','X-Content-Type-Options':'nosniff'}})}
  
- return Response.json({text_body:parsed.text||'',html_body:parsed.html||'',attachments:parsed.attachments.map((a,index)=>({index,filename:a.filename||'document',size:a.size,cid:a.cid,type:a.contentType}))},{headers:{'Cache-Control':'no-store'}});
+ const marked=await client.messageFlagsAdd(uid,['\\Seen'],{uid:true});
+ return Response.json({read_at:marked?'read':null,text_body:parsed.text||'',html_body:parsed.html||'',attachments:parsed.attachments.map((a,index)=>({index,filename:a.filename||'document',size:a.size,cid:a.cid,type:a.contentType}))},{headers:{'Cache-Control':'no-store'}});
  }
  return Response.json({messages:messages.reverse()},{headers:{'Cache-Control':'no-store'}});
  }finally{lock.release()}
