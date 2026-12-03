@@ -11,7 +11,11 @@ export async function POST(req){
  const {data:s,error}=await sb.rpc('cf_push_snapshot',{p_secret:secret});
  if(error||!s)return new Response(null,{status:403});
  try{
- webpush.setVapidDetails(process.env.VAPID_SUBJECT,process.env.VAPID_PUBLIC_KEY,process.env.VAPID_PRIVATE_KEY);
+ const subject=(process.env.VAPID_SUBJECT||'').trim(),pub=(process.env.VAPID_PUBLIC_KEY||'').trim(),priv=(process.env.VAPID_PRIVATE_KEY||'').trim();
+ if(!/^mailto:[^\s@]+@[^\s@]+$/.test(subject)&&!subject.startsWith('https://'))return Response.json({error:'invalid VAPID_SUBJECT'},{status:500});
+ if(!/^[A-Za-z0-9_-]{87}$/.test(pub))return Response.json({error:'invalid VAPID_PUBLIC_KEY',length:pub.length},{status:500});
+ if(!/^[A-Za-z0-9_-]{43}$/.test(priv))return Response.json({error:'invalid VAPID_PRIVATE_KEY',length:priv.length},{status:500});
+ try{webpush.setVapidDetails(subject,pub,priv)}catch{return Response.json({error:'VAPID validation failed'},{status:500})}
  let cursor=s.cursor,mail=false,mailOk=false;
  const imap=new ImapFlow({host:process.env.IMAP_HOST,port:Number(process.env.IMAP_PORT||993),secure:true,auth:{user:process.env.IMAP_USER,pass:process.env.IMAP_PASSWORD},logger:false,connectionTimeout:8000,greetingTimeout:8000,socketTimeout:10000});
  try{await imap.connect();const lock=await imap.getMailboxLock('INBOX',{readOnly:true});try{const next=String(imap.mailbox.uidValidity)+':'+String(imap.mailbox.uidNext);const [v,n]=(cursor||'').split(':');mail=!!cursor&&v===String(imap.mailbox.uidValidity)&&Number(imap.mailbox.uidNext)>Number(n);cursor=next;mailOk=true}finally{lock.release()}}catch{console.warn('Push IMAP unavailable')}finally{imap.close()}
