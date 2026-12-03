@@ -1,0 +1,6 @@
+'use client';
+import {useEffect,useState} from 'react';
+import {createClient} from '@supabase/supabase-js';
+import Accounting from '../accounting';
+const sb=createClient('https://ssukleiuwjqmfruagmwk.supabase.co','sb_publishable_pZrsR-vEyCNYXZdk-qSVbQ_EDD0KwyJ');
+export default function Page(){const [session,setSession]=useState(null),[email,setEmail]=useState(''),[password,setPassword]=useState(''),[msg,setMsg]=useState('');useEffect(()=>{sb.auth.getSession().then(r=>setSession(r.data.session));const {data}=sb.auth.onAuthStateChange((_,s)=>setSession(s));return()=>data.subscription.unsubscribe()},[]);return <main style={{maxWidth:1200,margin:'auto',padding:24}}><h1>CuisineFlow — Espace comptable</h1>{session?<><button onClick={()=>sb.auth.signOut({scope:'local'})}>Déconnexion</button><Accounting sb={sb} session={session} org="573a3535-2fe0-428d-9335-3b61a1ae50d8" owner={false}/></>:<form className="panel" onSubmit={async e=>{e.preventDefault();const r=await sb.auth.signInWithPassword({email,password});if(r.error)setMsg(r.error.message)}}><label>Email<input type="email" required value={email} onChange={e=>setEmail(e.target.value)}/></label><label>Mot de passe<input type="password" required value={password} onChange={e=>setPassword(e.target.value)}/></label><button>Connexion</button><p>{msg}</p></form>}</main>}
