@@ -4,8 +4,9 @@ import {mailboxAccess} from '../mail-access';
 export const runtime='nodejs';
 export const dynamic='force-dynamic';
 export async function GET(request){
- if(!await mailboxAccess(request))return Response.json({error:'Accès messagerie refusé'},{status:403});
- const client=new ImapFlow({host:process.env.IMAP_HOST,port:Number(process.env.IMAP_PORT||993),secure:true,auth:{user:process.env.IMAP_USER,pass:process.env.IMAP_PASSWORD},logger:false,connectionTimeout:8000,greetingTimeout:8000,socketTimeout:15000});
+ const account=await mailboxAccess(request);if(!account)return Response.json({error:'Accès messagerie refusé'},{status:403});
+ if(!account.imapPassword||!account.imapUser)return Response.json({error:'Boîte personnelle à configurer par la direction.'},{status:503});
+ const client=new ImapFlow({host:process.env.IMAP_HOST,port:Number(process.env.IMAP_PORT||993),secure:true,auth:{user:account.imapUser,pass:account.imapPassword},logger:false,connectionTimeout:8000,greetingTimeout:8000,socketTimeout:15000});
  try{
  await client.connect();
  const lock=await client.getMailboxLock('INBOX',{readOnly:true});
@@ -35,10 +36,11 @@ export async function GET(request){
 }
 
 export async function DELETE(request){
- if(!await mailboxAccess(request))return Response.json({error:'Accès messagerie refusé'},{status:403});
+ const account=await mailboxAccess(request);if(!account)return Response.json({error:'Accès messagerie refusé'},{status:403});
  const body=await request.json().catch(()=>null);
  if(!body||!Number.isSafeInteger(body.uid)||body.uid<1||!/^\d+$/.test(String(body.uidValidity)))return Response.json({error:'Message invalide. Synchronisez la boîte.'},{status:400});
- const client=new ImapFlow({host:process.env.IMAP_HOST,port:Number(process.env.IMAP_PORT||993),secure:true,auth:{user:process.env.IMAP_USER,pass:process.env.IMAP_PASSWORD},logger:false,connectionTimeout:8000,greetingTimeout:8000,socketTimeout:15000});
+ if(!account.imapPassword||!account.imapUser)return Response.json({error:'Boîte personnelle à configurer par la direction.'},{status:503});
+ const client=new ImapFlow({host:process.env.IMAP_HOST,port:Number(process.env.IMAP_PORT||993),secure:true,auth:{user:account.imapUser,pass:account.imapPassword},logger:false,connectionTimeout:8000,greetingTimeout:8000,socketTimeout:15000});
  try{
  await client.connect();
  const folders=await client.list();
