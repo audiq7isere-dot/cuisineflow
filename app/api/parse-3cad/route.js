@@ -90,6 +90,11 @@ export async function POST(request){
   const vatRate=vatMatches.includes(10)?10:vatMatches.includes(20)?20:(text.match(/\b10(?:[.,]0+)?\s*%/)?10:20);
   items=items.map(it=>({...it,vat:vatRate}));
   const totalTtc=text.match(/TOTAL\s+TVA\s+INCLUE\s*€?\.?\s*([\d\s.,]+)/i)?.[1]||'',discount=text.match(/REMISE\s+GENERALE\s+([\d.,]+)\s*%/i)?.[1]||'',clientNumber=text.match(/Nr\.?\s*Client\s*:\s*(\d+)/i)?.[1]||'',quoteDate=text.match(/Date\s*:\s*(\d{2}\/\d{2}\/\d{4})/i)?.[1]||'';
+  // Les coûts extra sont des prestations hors remise générale.
+  for(const [label,pattern] of [['Transport',/DEPENSES\s+TRANSPORT\s*€?\.?\s*([\d .]+,\d{2})/i],['Assemblage',/DEPENSES\s+ASSEMBLAGE\s*€?\.?\s*([\d .]+,\d{2})/i]]){
+    const match=layoutText.match(pattern)||text.match(pattern);
+    if(match){const amount=Number(match[1].replace(/[\s.]/g,'').replace(',','.'));if(Number.isFinite(amount)&&amount>0)items.push({designation:label,qty:1,price_ht:amount,vat:vatRate,manual:true,source:'3cad_extra'});}
+  }
   return Response.json({client_name:name,client_first_name:firstName,client_address:address,client_postal_code:lm?.[1]||'',client_city:clean(lm?.[2]||''),client_phone:phone,client_email:email,total:totalTtc?money(totalTtc):'',discount:discount?money(discount):'0',client_number:clientNumber,quote_date:quoteDate,vat_rate:vatRate,items,item_count:items.length});
  }catch(error){console.error('3CAD parse error',error);return Response.json({error:'Impossible de lire ce PDF 3CAD.'},{status:500})}
 }
