@@ -16,11 +16,15 @@ if(ttc!==null&&ht!==null&&vat===null&&ttc>=ht)vat=ttc-ht;
 if(ttc!==null&&vat!==null&&ht===null&&ttc>=vat)ht=ttc-vat;
 const fuel=/TOTAL\s*ENERGIES/i.test(text)&&/DIESEL|GAZOLE|CARBURANT|SANS PLOMB/i.test(text);
 if(fuel){const candidates=lines.filter(l=>/\b20[,.]00\s*%?|\b20\s*%/.test(l)).map(amounts).filter(a=>a.length>=3).map(a=>a.slice(-3)).filter(([t,h,v])=>t>0&&h+v===t&&Math.abs(Math.round(h*.2)-v)<=1);const distinct=[...new Map(candidates.map(a=>[a.join(':'),a])).values()];if(distinct.length===1){const [t,h,v]=distinct[0];if((ttc===null||ttc===t)&&(ht===null||ht===h)&&(vat===null||vat===v)){ttc=t;ht=h;vat=v}}}
+// A labelled VAT summary is stronger evidence than an isolated item price.
+const summaries=lines.flatMap((l,i)=>{if(!/^TOTAL\s*H\.?\s*T\.?/i.test(norm(l)))return [];const a=amounts(l);if(a.length!==2)return [];const [h,v]=a;if(h<=0||v<0)return [];const nearby=lines.slice(Math.max(0,i-5),i).filter(x=>/\b(?:20|10|5[,.]5|2[,.]1)(?:[,.]0+)?\s*%/.test(x)).map(amounts);return nearby.some(row=>row.length>=2&&row.at(-2)===h&&row.at(-1)===v)?[[h,v]]:[]});
+const summaryUnique=[...new Map(summaries.map(a=>[a.join(':'),a])).values()];
+if(summaryUnique.length===1){const [h,v]=summaryUnique[0];if(ttc===null||ttc===h+v){ht=h;vat=v;ttc=h+v}else{ht=h;vat=v;ttc=null}}
 const valid=ttc!==null&&ht!==null&&vat!==null&&ht>=0&&vat>=0&&ht+vat===ttc;
 let iso='';for(const d of text.matchAll(/\b(\d{2})[\/.-](\d{2})[\/.-](20\d{2}|\d{2})\b/g)){const y=d[3].length===2?'20'+d[3]:d[3],v=y+'-'+d[2]+'-'+d[1];const dt=new Date(v+'T12:00:00Z');if(!isNaN(dt)&&dt.toISOString().slice(0,10)===v&&v<=new Date().toISOString().slice(0,10)){iso=v;break}}
 const ref=text.match(/POS\s*TRX\s*ID\s*[: ]\s*([\d/]+)/i)||text.match(/(?:ticket|facture|note)\s*(?:n[°ºo.]|num[eé]ro|#|:)\s*([A-Z0-9][A-Z0-9/-]*)/i);
 const ikea=/\bIKEA\b/i.test(text),supplier=ikea?(/IKEA\s+GRENOBLE/i.test(text)?'IKEA Grenoble':'IKEA'):lines.find(l=>/[a-zÀ-ÿ]{3}/i.test(l)&&!/^\s*(ticket|facture|bienvenue|merci|note)\b/i.test(l))||'';
-return {supplier,document_number:ref?.[1]||'',issue_date:iso,ht:valid?(ht/100).toFixed(2):'',vat:valid?(vat/100).toFixed(2):'',ttc:ttc===null?'':(ttc/100).toFixed(2),category:fuel?'Carburant':ikea?'Fournitures':'',valid};
+return {supplier,document_number:ref?.[1]||'',issue_date:iso,ht:ht===null?'':(ht/100).toFixed(2),vat:vat===null?'':(vat/100).toFixed(2),ttc:ttc===null?'':(ttc/100).toFixed(2),category:fuel?'Carburant':ikea?'Fournitures':'',valid};
 }
 async function enhanced(file){
 const b=await createImageBitmap(file);try{const c=document.createElement('canvas'),scale=Math.min(2,2400/Math.max(b.width,b.height));c.width=Math.round(b.width*scale);c.height=Math.round(b.height*scale);const ctx=c.getContext('2d',{willReadFrequently:true});ctx.drawImage(b,0,0,c.width,c.height);const im=ctx.getImageData(0,0,c.width,c.height),d=im.data,w=c.width,h=c.height,step=48;for(let y=0;y<h;y+=step)for(let x=0;x<w;x+=step){let max=1;for(let j=y;j<Math.min(y+step,h);j++)for(let i=x;i<Math.min(x+step,w);i++){const k=(j*w+i)*4;max=Math.max(max,(d[k]+d[k+1]+d[k+2])/3)}for(let j=y;j<Math.min(y+step,h);j++)for(let i=x;i<Math.min(x+step,w);i++){const k=(j*w+i)*4,g=(d[k]+d[k+1]+d[k+2])/3,v=Math.max(0,Math.min(255,255-(max-g)*2.8));d[k]=d[k+1]=d[k+2]=v}}ctx.putImageData(im,0,0);return c}finally{b.close()}}
