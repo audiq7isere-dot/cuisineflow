@@ -42,6 +42,6 @@ rows.sort((a,b)=>a.y-b.y);const grouped=[];for(const r of rows){const g=grouped.
 return parseReceipt(grouped.map(g=>g.items.sort((a,b)=>a.x-b.x).map(r=>r.text).join(' ')).join('\n'));
 }
 export async function scanReceipt(file,progress){
-let p=null;try{progress(1);p=await paddleRead(file);if(p.valid&&p.supplier&&p.issue_date&&p.document_number&&p.category){progress(100);return p}}catch(e){console.warn('PaddleOCR indisponible',e?.message)}
-try{const t=await scanTesseract(file,progress);const score=x=>x?Number(x.valid)*10+Number(!!x.supplier)+Number(!!x.issue_date)+Number(!!x.document_number)+Number(!!x.category):0;if(p?.valid&&t.valid&&(p.ttc!==t.ttc||p.ht!==t.ht||p.vat!==t.vat))return {...p,valid:false};return score(p)>score(t)?p:t}catch(e){if(p)return p;throw e}
+let p=null,diagnostic='';try{progress(1);p=await paddleRead(file);p.engine='PaddleOCR';if(p.valid&&p.supplier&&p.issue_date&&p.document_number&&p.category){progress(100);return p}}catch(e){diagnostic=String(e?.message||e).slice(0,200);console.warn('PaddleOCR indisponible',diagnostic)}
+try{const t=await scanTesseract(file,progress);t.engine='Tesseract';t.diagnostic=diagnostic;const score=x=>x?Number(x.valid)*10+Number(!!x.supplier)+Number(!!x.issue_date)+Number(!!x.document_number)+Number(!!x.category):0;if(p?.valid&&t.valid&&(p.ttc!==t.ttc||p.ht!==t.ht||p.vat!==t.vat))return {...p,valid:false};return score(p)>score(t)?p:t}catch(e){if(p)return p;throw e}
 }
