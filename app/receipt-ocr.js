@@ -28,7 +28,20 @@ return {supplier,document_number:ref?.[1]||'',issue_date:iso,ht:ht===null?'':(ht
 }
 async function enhanced(file){
 const b=await createImageBitmap(file);try{const c=document.createElement('canvas'),scale=Math.min(2,2400/Math.max(b.width,b.height));c.width=Math.round(b.width*scale);c.height=Math.round(b.height*scale);const ctx=c.getContext('2d',{willReadFrequently:true});ctx.drawImage(b,0,0,c.width,c.height);const im=ctx.getImageData(0,0,c.width,c.height),d=im.data,w=c.width,h=c.height,step=48;for(let y=0;y<h;y+=step)for(let x=0;x<w;x+=step){let max=1;for(let j=y;j<Math.min(y+step,h);j++)for(let i=x;i<Math.min(x+step,w);i++){const k=(j*w+i)*4;max=Math.max(max,(d[k]+d[k+1]+d[k+2])/3)}for(let j=y;j<Math.min(y+step,h);j++)for(let i=x;i<Math.min(x+step,w);i++){const k=(j*w+i)*4,g=(d[k]+d[k+1]+d[k+2])/3,v=Math.max(0,Math.min(255,255-(max-g)*2.8));d[k]=d[k+1]=d[k+2]=v}}ctx.putImageData(im,0,0);return c}finally{b.close()}}
-export async function scanReceipt(file,progress){
+async function scanTesseract(file,progress){
 const {createWorker}=await import('tesseract.js');let pass=0;
 const worker=await createWorker('fra',1,{workerPath:'https://cdn.jsdelivr.net/npm/tesseract.js@6.0.1/dist/worker.min.js',corePath:'https://cdn.jsdelivr.net/npm/tesseract.js-core@6.0.0',langPath:'https://tessdata.projectnaptha.com/4.0.0_fast',logger:m=>{if(m.status==='recognizing text')progress(Math.round((pass+m.progress)*50))}});
 try{await worker.setParameters({tessedit_pageseg_mode:'6'});const a=await worker.recognize(file);let best=parseReceipt(a.data.text);if(best.valid&&best.issue_date&&best.supplier){progress(100);return best}pass=1;const c=await enhanced(file);try{await worker.setParameters({tessedit_pageseg_mode:'11'});const b=await worker.recognize(c);const second=parseReceipt(b.data.text);const score=x=>Number(x.valid)*10+Number(!!x.issue_date)+Number(!!x.supplier)+Number(!!x.document_number);if(score(second)>score(best))best=second;progress(100);return best}finally{c.width=c.height=1}}finally{await worker.terminate()}}
+
+let paddlePromise;
+async function paddleRead(file){
+if(!paddlePromise)paddlePromise=import(/* webpackIgnore: true */ 'https://cdn.jsdelivr.net/npm/@paddleocr/paddleocr-js@0.4.2/+esm').then(({PaddleOCR})=>PaddleOCR.create({lang:'fr',ocrVersion:'PP-OCRv6',ortOptions:{backend:'auto'}})).catch(e=>{paddlePromise=null;throw e});
+const engine=await paddlePromise;const [result]=await engine.predict(file);
+const rows=[];for(const item of result.items||[]){if(!item.text||!item.poly?.length)continue;const ys=item.poly.map(p=>p[1]),xs=item.poly.map(p=>p[0]);rows.push({text:item.text,x:Math.min(...xs),y:(Math.min(...ys)+Math.max(...ys))/2,h:Math.max(...ys)-Math.min(...ys)})}
+rows.sort((a,b)=>a.y-b.y);const grouped=[];for(const r of rows){const g=grouped.at(-1);if(g&&Math.abs(g.y-r.y)<=Math.max(3,Math.min(g.h,r.h)*.5))g.items.push(r);else grouped.push({y:r.y,h:r.h,items:[r]})}
+return parseReceipt(grouped.map(g=>g.items.sort((a,b)=>a.x-b.x).map(r=>r.text).join(' ')).join('\n'));
+}
+export async function scanReceipt(file,progress){
+let p=null;try{progress(1);p=await paddleRead(file);if(p.valid&&p.supplier&&p.issue_date&&p.document_number&&p.category){progress(100);return p}}catch(e){console.warn('PaddleOCR indisponible',e?.message)}
+try{const t=await scanTesseract(file,progress);const score=x=>x?Number(x.valid)*10+Number(!!x.supplier)+Number(!!x.issue_date)+Number(!!x.document_number)+Number(!!x.category):0;if(p?.valid&&t.valid&&(p.ttc!==t.ttc||p.ht!==t.ht||p.vat!==t.vat))return {...p,valid:false};return score(p)>score(t)?p:t}catch(e){if(p)return p;throw e}
+}
