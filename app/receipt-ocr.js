@@ -4,7 +4,8 @@ const norm=x=>x.normalize('NFD').replace(/[\u0300-\u036f]/g,'').toUpperCase();
 const amounts=l=>[...l.matchAll(/\b\d+[,.]\d{2}(?!\d|\s*%)/g)].map(m=>Math.round(Number(m[0].replace(',','.'))*100));
 const unique=a=>a.length&&new Set(a).size===1?a[0]:null;
 const find=re=>unique(lines.filter(l=>re.test(norm(l))).map(l=>amounts(l).at(-1)).filter(Number.isFinite));
-let ttc=find(/^(?:TOTAL\s*(?:TTC|A PAYER|A REGLER)?\s*[: ]|NET A PAYER|MONTANT TTC)/),ht=find(/^(?:TOTAL\s*H\.?\s*T\.?|MONTANT HT|TOTAL HORS TAXE|HT\s*:)/),vat=find(/^(?:TOTAL\s*(?:TVA|TAXES)|MONTANT TVA|TVA\s*:)/);
+let ttc=find(/^(?:TOTAL\s*(?:TTC|A PAYER|A REGLER)\s*[: ]|NET A PAYER|MONTANT TTC)/),ht=find(/^(?:TOTAL\s*H\.?\s*T\.?|MONTANT HT|TOTAL HORS TAXE|HT\s*:)/),vat=find(/^(?:TOTAL\s*(?:TVA|TAXES)|MONTANT TVA|TVA\s*:)/);
+if(ttc===null)ttc=find(/^TOTAL\s*(?:€|EUR)?\s*[: ]?\s*\d/);
 if(ttc===null)ttc=find(/^(?:CARTE BANCAIRE|MONTANT)\s*[: ]/);
 const pairs=lines.filter(l=>/TOTAL\s*H\.?\s*T/i.test(l)).map(amounts).filter(a=>a.length===2);
 for(const [h,v] of pairs)if(ttc!==null&&h+v===ttc){ht=h;vat=v}
@@ -13,11 +14,13 @@ const rows=lines.filter(l=>/\b(?:20|10|5[,.]5|2[,.]1)(?:[,.]0+)?\s*%/.test(l)).m
 const distinct=[...new Map(rows.map(a=>[a.join(':'),a])).values()];const h=distinct.reduce((s,a)=>s+a[0],0),v=distinct.reduce((s,a)=>s+a[1],0);if(distinct.length&&h+v===ttc){ht=h;vat=v}}
 if(ttc!==null&&ht!==null&&vat===null&&ttc>=ht)vat=ttc-ht;
 if(ttc!==null&&vat!==null&&ht===null&&ttc>=vat)ht=ttc-vat;
+const fuel=/TOTAL\s*ENERGIES/i.test(text)&&/DIESEL|GAZOLE|CARBURANT|SANS PLOMB/i.test(text);
+if(fuel){const candidates=lines.filter(l=>/\b20[,.]00\s*%?|\b20\s*%/.test(l)).map(amounts).filter(a=>a.length>=3).map(a=>a.slice(-3)).filter(([t,h,v])=>t>0&&h+v===t&&Math.abs(Math.round(h*.2)-v)<=1);const distinct=[...new Map(candidates.map(a=>[a.join(':'),a])).values()];if(distinct.length===1){const [t,h,v]=distinct[0];if((ttc===null||ttc===t)&&(ht===null||ht===h)&&(vat===null||vat===v)){ttc=t;ht=h;vat=v}}}
 const valid=ttc!==null&&ht!==null&&vat!==null&&ht>=0&&vat>=0&&ht+vat===ttc;
 let iso='';for(const d of text.matchAll(/\b(\d{2})[\/.-](\d{2})[\/.-](20\d{2}|\d{2})\b/g)){const y=d[3].length===2?'20'+d[3]:d[3],v=y+'-'+d[2]+'-'+d[1];const dt=new Date(v+'T12:00:00Z');if(!isNaN(dt)&&dt.toISOString().slice(0,10)===v&&v<=new Date().toISOString().slice(0,10)){iso=v;break}}
 const ref=text.match(/POS\s*TRX\s*ID\s*[: ]\s*([\d/]+)/i)||text.match(/(?:ticket|facture|note)\s*(?:n[°ºo.]|num[eé]ro|#|:)\s*([A-Z0-9][A-Z0-9/-]*)/i);
 const ikea=/\bIKEA\b/i.test(text),supplier=ikea?(/IKEA\s+GRENOBLE/i.test(text)?'IKEA Grenoble':'IKEA'):lines.find(l=>/[a-zÀ-ÿ]{3}/i.test(l)&&!/^\s*(ticket|facture|bienvenue|merci|note)\b/i.test(l))||'';
-return {supplier,document_number:ref?.[1]||'',issue_date:iso,ht:valid?(ht/100).toFixed(2):'',vat:valid?(vat/100).toFixed(2):'',ttc:ttc===null?'':(ttc/100).toFixed(2),category:ikea?'Fournitures':'',valid};
+return {supplier,document_number:ref?.[1]||'',issue_date:iso,ht:valid?(ht/100).toFixed(2):'',vat:valid?(vat/100).toFixed(2):'',ttc:ttc===null?'':(ttc/100).toFixed(2),category:fuel?'Carburant':ikea?'Fournitures':'',valid};
 }
 async function enhanced(file){
 const b=await createImageBitmap(file);try{const c=document.createElement('canvas'),scale=Math.min(2,2400/Math.max(b.width,b.height));c.width=Math.round(b.width*scale);c.height=Math.round(b.height*scale);const ctx=c.getContext('2d',{willReadFrequently:true});ctx.drawImage(b,0,0,c.width,c.height);const im=ctx.getImageData(0,0,c.width,c.height),d=im.data,w=c.width,h=c.height,step=48;for(let y=0;y<h;y+=step)for(let x=0;x<w;x+=step){let max=1;for(let j=y;j<Math.min(y+step,h);j++)for(let i=x;i<Math.min(x+step,w);i++){const k=(j*w+i)*4;max=Math.max(max,(d[k]+d[k+1]+d[k+2])/3)}for(let j=y;j<Math.min(y+step,h);j++)for(let i=x;i<Math.min(x+step,w);i++){const k=(j*w+i)*4,g=(d[k]+d[k+1]+d[k+2])/3,v=Math.max(0,Math.min(255,255-(max-g)*2.8));d[k]=d[k+1]=d[k+2]=v}}ctx.putImageData(im,0,0);return c}finally{b.close()}}
