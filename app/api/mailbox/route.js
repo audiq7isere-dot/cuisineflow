@@ -11,16 +11,23 @@ export async function GET(request){
  await client.connect();
  const lock=await client.getMailboxLock('INBOX',{readOnly:!new URL(request.url).searchParams.has('uid')||new URL(request.url).searchParams.has('part')});
  try{
- const messages=[];
- const count=client.mailbox.exists;
- if(count)for await(const m of client.fetch(Math.max(1,count-19)+':'+count,{uid:true,envelope:true,flags:true,bodyStructure:true})){
- messages.push({id:'imap-'+m.uid,uid:m.uid,uidValidity:String(client.mailbox.uidValidity),from_address:m.envelope?.from?.map(a=>a.address).join(', '),subject:m.envelope?.subject,received_at:m.envelope?.date,read_at:m.flags?.has('\\Seen')?'read':null});
- }
  const uid=new URL(request.url).searchParams.get('uid');
  if(uid&&/^\d+$/.test(uid)){
  if(new URL(request.url).searchParams.get('validity')!==String(client.mailbox.uidValidity))return Response.json({error:'Synchronisez la boîte.'},{status:409});
  const meta=await client.fetchOne(uid,{size:true},{uid:true});
- if(!meta||meta.size>20*1024*1024)return Response.json({error:'Message absent ou supérieur à 20 Mo.'},{status:413});
+ if(!meta)return Response.json({error:'Message introuvable. Synchronisez la boîte.'},{status:404});
+ if(meta.size>20*1024*1024){
+ const query=new URL(request.url).searchParams;
+ const info=await client.fetchOne(uid,{bodyStructure:true},{uid:true});
+ const parts=[];function walk(n){if(!n)return;if(n.childNodes?.length){n.childNodes.forEach(walk);return}if(n.part)parts.push(n)}walk(info?.bodyStructure);
+ const attachments=parts.filter(n=>n.disposition==='attachment'||n.dispositionParameters?.filename||n.parameters?.name).map(n=>({index:'mime-'+n.part,filename:n.dispositionParameters?.filename||n.parameters?.name||'document',size:n.size||0,type:n.type}));
+ const part=query.get('part');
+ if(part!==null){const a=attachments.find(x=>x.index===part);if(!a)return Response.json({error:'Pièce jointe introuvable'},{status:404});if(a.size>50*1024*1024)return Response.json({error:'Pièce jointe supérieure à 50 Mo : utilisez le webmail.'},{status:413});const d=await client.download(uid,part.slice(5),{uid:true,maxBytes:50*1024*1024});if(!d?.content)return Response.json({error:'Pièce jointe indisponible'},{status:404});const chunks=[];for await(const chunk of d.content)chunks.push(chunk);return new Response(Buffer.concat(chunks),{headers:{'Content-Type':'application/octet-stream','Content-Disposition':"attachment; filename*=UTF-8''"+encodeURIComponent(a.filename),'Cache-Control':'no-store','X-Content-Type-Options':'nosniff'}})}
+ const body=parts.find(n=>n.type==='text/plain'&&n.disposition!=='attachment')||parts.find(n=>n.type==='text/html'&&n.disposition!=='attachment');
+ let text='',html='';if(body&&body.size<=1024*1024){const d=await client.download(uid,body.part,{uid:true,maxBytes:1024*1024});const chunks=[];for await(const chunk of d.content)chunks.push(chunk);const value=Buffer.concat(chunks).toString('utf8');if(body.type==='text/html')html=value;else text=value}
+ const marked=await client.messageFlagsAdd(uid,['\\Seen'],{uid:true});
+ return Response.json({read_at:marked?'read':null,text_body:text||(!html?'Message volumineux : texte indisponible. Consultez les pièces jointes.':''),html_body:html,attachments},{headers:{'Cache-Control':'no-store'}});
+ }
  const m=await client.fetchOne(uid,{source:true,size:true},{uid:true});
  if(!m?.source)return Response.json({error:'Message introuvable'},{status:404});
  const parsed=await simpleParser(m.source);
@@ -29,6 +36,11 @@ export async function GET(request){
  
  const marked=await client.messageFlagsAdd(uid,['\\Seen'],{uid:true});
  return Response.json({read_at:marked?'read':null,text_body:parsed.text||'',html_body:parsed.html||'',attachments:parsed.attachments.map((a,index)=>({index,filename:a.filename||'document',size:a.size,cid:a.cid,type:a.contentType}))},{headers:{'Cache-Control':'no-store'}});
+ }
+ const messages=[];
+ const count=client.mailbox.exists;
+ if(count)for await(const m of client.fetch(Math.max(1,count-19)+':'+count,{uid:true,envelope:true,flags:true,bodyStructure:true})){
+ messages.push({id:'imap-'+m.uid,uid:m.uid,uidValidity:String(client.mailbox.uidValidity),from_address:m.envelope?.from?.map(a=>a.address).join(', '),subject:m.envelope?.subject,received_at:m.envelope?.date,read_at:m.flags?.has('\\Seen')?'read':null});
  }
  return Response.json({messages:messages.reverse()},{headers:{'Cache-Control':'no-store'}});
  }finally{lock.release()}
