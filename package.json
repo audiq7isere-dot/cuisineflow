@@ -9,16 +9,16 @@
   },
   "dependencies": {
     "@supabase/supabase-js": "2.57.4",
+    "exceljs": "4.4.0",
+    "imapflow": "1.0.181",
+    "mailparser": "3.7.4",
     "next": "15.5.18",
     "nodemailer": "7.0.6",
     "pdf-parse": "1.1.1",
+    "pdfjs-dist": "4.10.38",
     "react": "19.1.1",
     "react-dom": "19.1.1",
-    "imapflow": "1.0.181",
-    "mailparser": "3.7.4",
-    "pdfjs-dist": "4.10.38",
-    "web-push": "3.6.7",
-    "tesseract.js": "6.0.1"
-  },
-  "devDependencies": {}
+    "tesseract.js": "6.0.1",
+    "web-push": "3.6.7"
+  }
 }
