@@ -55,7 +55,7 @@ export async function POST(request){
   const form=await request.formData(),file=form.get('file');
   if(!file||typeof file.arrayBuffer!=='function')return Response.json({error:'PDF 3CAD manquant.'},{status:400});
   const mod=await import('pdf-parse/lib/pdf-parse.js'),pdf=mod.default||mod;
-  const buffer=Buffer.from(await file.arrayBuffer());
+  const buffer=new Uint8Array(await file.arrayBuffer());
   // Une extraction simple reste utile pour les coordonnées; l'extraction layout sert aux articles.
   const basic=await pdf(buffer),text=(basic.text||'').replace(/\r/g,'');
   const laid=await pdf(buffer,{pagerender:renderPage}),layoutText=(laid.text||'').replace(/\r/g,'');
