@@ -90,7 +90,28 @@ export function ofxOperations(text) {
   });
 }
 
+const pdfDate = /^(20\d{2}-\d{2}-\d{2}|\d{1,2}[/.]\d{1,2}(?:[/.](?:20\d{2}|\d{2}))?|\d{1,2}-\d{1,2}-(?:20\d{2}|\d{2}))(?=\s|$)/;
+const pdfAmount = /([+−-]?\s*(?:\d{1,3}(?:[ \u00a0\u202f]\d{3})+|\d+)[,.]\d{2}\s*[-]?)(?:\s*(?:EUR|€))?$/i;
+
+function statementYears(lines) {
+  const years = new Set();
+  for (const cells of lines) {
+    const text = normalize(cells.map(cell => cell.text).join(' '));
+    if (!/\b(releve|periode|arrete|du|au)\b/.test(text)) continue;
+    for (const date of text.matchAll(/\b(20\d{2})\b/g)) years.add(date[1]);
+  }
+  return [...years];
+}
+
+export function completeBankDate(raw, years) {
+  const explicit = dateISO(raw);
+  if (explicit) return explicit;
+  if (years.length !== 1 || !/^\d{1,2}[/.]\d{1,2}$/.test(raw)) return '';
+  return dateISO(raw.replace('.', '/')+'/'+years[0]);
+}
+
 export function pdfOperations(lines) {
+  const years = statementYears(lines);
   let debit, credit;
   const result = [];
   for (const line of lines) {
@@ -99,26 +120,27 @@ export function pdfOperations(lines) {
     const c = line.find(item => /\bcredits?\b/.test(normalize(item.text)));
     if (d && c && d !== c) { debit = d.right; credit = c.right; continue; }
 
-    const start = text.match(/^(\d{1,2}[/. -]\d{1,2}[/. -](?:20\d\d|\d\d)|20\d\d-\d\d-\d\d)\s+/);
+    const start = text.match(pdfDate);
     if (!start) continue;
-    const amountPattern = /([+−-]?\s*(?:\d{1,3}(?:[ \u00a0\u202f]\d{3})+|\d+)[,.]\d{2}\s*[-]?)(?:\s*(?:EUR|€))?$/i;
     const tail = line.at(-1);
-    const separate = line.length > 1 && tail.text.match(amountPattern);
-    const amount = separate || text.match(amountPattern);
-    const offset = separate ? text.length-tail.text.length+separate.index : amount?.index;
-    const label = amount ? text.slice(start[0].length, offset).replace(/^\d{1,2}[/. -]\d{1,2}[/. -](?:20\d\d|\d\d)\s+/, '').trim() : text.slice(start[0].length);
-    let cents = amount ? toCents(amount[1]) : NaN;
-    if (amount && !/[+−-]/.test(amount[1])) {
-      const item = separate ? tail : null;
-      if (!item || line.length < 2 || debit === undefined || Math.abs(debit-credit)<20) cents = NaN;
-      else {
-        const debitDistance = Math.abs(item.right-debit);
-        const creditDistance = Math.abs(item.right-credit);
-        if (Math.abs(debitDistance-creditDistance)<12 || Math.min(debitDistance,creditDistance)>85) cents=NaN;
-        else if (debitDistance<creditDistance) cents=-cents;
+    const separate = line.length > 1 && tail.text.match(pdfAmount);
+    const amount = separate || text.match(pdfAmount);
+    if (!amount) continue;
+    const offset = separate ? text.length-tail.text.length+separate.index : amount.index;
+    const label = text.slice(start[0].length,offset).trim().replace(pdfDate,'').trim();
+    if (!label || /^(?:(?:ancien|nouveau) solde|solde (?:crediteur|debiteur|precedent|initial|final|au)|total (?:des |du )?mouvements)\b/.test(normalize(label))) continue;
+    const unsigned = Math.abs(toCents(amount[1]));
+    let cents = toCents(amount[1]);
+    if (!/[+−-]/.test(amount[1])) {
+      const debitDistance = separate ? Math.abs(tail.right-debit) : Infinity;
+      const creditDistance = separate ? Math.abs(tail.right-credit) : Infinity;
+      cents = NaN;
+      if (Math.abs(debit-credit)>=20 && Math.abs(debitDistance-creditDistance)>=12 && Math.min(debitDistance,creditDistance)<=85) {
+        cents = debitDistance<creditDistance ? -unsigned : unsigned;
       }
     }
-    result.push(operation(dateISO(start[1]), label, cents));
+    result.push({...operation(completeBankDate(start[1],years),label,cents),
+      rawDate:start[1], unsignedAmount:Number.isFinite(cents) ? null : unsigned});
   }
   return result;
 }
@@ -206,8 +228,9 @@ export async function readBankFile(file) {
   if (!file || file.size > 10 * 1024 * 1024) throw Error('Taille maximale du relevé : 10 Mo.');
   const extension = file.name.split('.').at(-1).toLowerCase();
   if (extension === 'pdf') return readPdf(file, async doc => {
-    const lines = await pdfLines(doc);
-    return pdfOperations(lines.length ? lines : await scannedBankLines(doc));
+    const rows = pdfOperations(await pdfLines(doc));
+    if (rows.length) return rows;
+    return pdfOperations(await scannedBankLines(doc));
   });
   if (extension === 'xlsx') {
     const {default:ExcelJS} = await import('exceljs/dist/exceljs.min.js');

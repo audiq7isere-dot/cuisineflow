@@ -1,6 +1,6 @@
 'use client';
 import {useEffect, useState} from 'react';
-import {dateISO, normalize, readBankFile, toCents} from './bank-import.mjs';
+import {completeBankDate, dateISO, normalize, readBankFile, toCents} from './bank-import.mjs';
 
 const money = cents => (cents / 100).toLocaleString('fr-FR', {style:'currency', currency:'EUR'});
 const amountText = cents => Number.isFinite(cents) ? (cents / 100).toFixed(2) : '';
@@ -39,6 +39,8 @@ export default function BankAccounting({sb, org, owner, purchases, onPayment}) {
   const [payments,setPayments] = useState([]);
   const [account,setAccount] = useState('');
   const [preview,setPreview] = useState(null);
+  const [importStatus,setImportStatus] = useState('');
+  const [importYear,setImportYear] = useState('');
   const [message,setMessage] = useState('');
   const [busy,setBusy] = useState(false);
   const [selected,setSelected] = useState('');
@@ -77,10 +79,23 @@ export default function BankAccounting({sb, org, owner, purchases, onPayment}) {
 
   async function parse(file) {
     setPreview(null);
-    const rows = await readBankFile(file);
-    if (!rows.length) throw Error('Aucune opération reconnue. Pour un PDF numérisé ou un format bancaire non reconnu, utilisez le CSV ou OFX fourni par la banque.');
-    if (rows.length > 2000) throw Error('Importez un relevé de 2 000 lignes maximum.');
-    setPreview({name:file.name, rows:rows.map(row => ({...row, input:amountText(row.amount), include:true}))});
+    setImportYear('');
+    setImportStatus('Analyse de '+file.name+'…');
+    try {
+      const rows = await readBankFile(file);
+      if (!rows.length) throw Error('Aucune opération reconnue dans '+file.name+'. Essayez le relevé CSV ou OFX de la banque.');
+      if (rows.length > 2000) throw Error('Importez un relevé de 2 000 lignes maximum.');
+      setPreview({name:file.name, rows:rows.map(row => ({...row, input:amountText(row.amount), include:true}))});
+      setImportStatus(rows.length+' ligne(s) extraites. Vérifiez-les avant de valider.');
+    } catch (error) {
+      setImportStatus(error.message);
+    }
+  }
+
+  function applyImportYear() {
+    setPreview(old => ({...old,rows:old.rows.map(row => ({...row,
+      date:row.date || (row.rawDate ? completeBankDate(row.rawDate,[importYear]) : '')
+    }))}));
   }
 
   function editRow(index, patch) {
@@ -109,7 +124,7 @@ export default function BankAccounting({sb, org, owner, purchases, onPayment}) {
     if (error) throw error;
     setPreview(null);
     await load();
-    setMessage(`${data.length} opération(s) importée(s), ${rows.length-data.length} doublon(s) ignoré(s).`);
+    setImportStatus(`${data.length} opération(s) importée(s), ${rows.length-data.length} doublon(s) ignoré(s).`);
   }
 
   const allocations = operations.flatMap(row => row.cf_bank_allocations);
@@ -242,20 +257,29 @@ export default function BankAccounting({sb, org, owner, purchases, onPayment}) {
           const file=e.target.files?.[0];e.target.value='';if(file)run(()=>parse(file));
         }}/></label>
       </div>
+      <p role="status">{importStatus}</p>
       {preview && <>
+        {preview.rows.some(row=>!row.date && row.rawDate) && <div>
+          <label>Année des opérations dont la date est incomplète<input inputMode="numeric" maxLength={4} value={importYear} onChange={e=>setImportYear(e.target.value)}/></label>
+          <button type="button" disabled={!/^20\d{2}$/.test(importYear)} onClick={applyImportYear}>Compléter les années manquantes</button>
+        </div>}
         <p>{preview.name} · {preview.rows.length} ligne(s). Vérifiez la période, les montants et leur signe. Utilisez toujours le même nom pour le même compte.</p>
         <div className="tableWrap" style={{maxHeight:420,overflow:'auto'}}><table>
           <thead><tr><th>Importer</th><th>Date</th><th>Libellé</th><th>Montant signé €</th><th>Contrôle</th></tr></thead>
           <tbody>{preview.rows.map((row,index)=><tr key={index}>
             <td><input aria-label={`Inclure la ligne ${index+1}`} type="checkbox" checked={row.include} onChange={e=>editRow(index,{include:e.target.checked})}/></td>
-            <td><input aria-label="Date" type="date" value={row.date} onChange={e=>editRow(index,{date:e.target.value})}/></td>
+            <td><input aria-label="Date" type="date" value={row.date} onChange={e=>editRow(index,{date:e.target.value})}/>{!row.date&&row.rawDate&&<small>Date lue {row.rawDate}</small>}</td>
             <td><input aria-label="Libellé" maxLength={500} value={row.label} onChange={e=>editRow(index,{label:e.target.value})}/></td>
-            <td><input aria-label="Montant signé" inputMode="decimal" value={row.input} onChange={e=>editRow(index,{input:e.target.value})}/></td>
+            <td><input aria-label="Montant signé" inputMode="decimal" value={row.input} onChange={e=>editRow(index,{input:e.target.value})}/>
+              {!row.input&&row.unsignedAmount>0&&<div>{money(row.unsignedAmount)} · sens à confirmer{' '}
+                <button type="button" onClick={()=>editRow(index,{input:amountText(-row.unsignedAmount)})}>Débit</button>{' '}
+                <button type="button" onClick={()=>editRow(index,{input:amountText(row.unsignedAmount)})}>Crédit</button>
+              </div>}</td>
             <td>{possibleDuplicates.has([row.date,toCents(row.input)].join('|'))?'Même date et montant déjà importés':(!validRow({...row,amount:toCents(row.input)})?'À vérifier':'')}</td>
           </tr>)}</tbody>
         </table></div>
-        <button disabled={busy} onClick={()=>run(importBank)}>Valider l’import</button>{' '}
-        <button disabled={busy} onClick={()=>setPreview(null)}>Annuler l’import</button>
+        <button disabled={busy} onClick={()=>run(async()=>{try{await importBank()}catch(error){setImportStatus(error.message)}})}>Valider l’import</button>{' '}
+        <button disabled={busy} onClick={()=>{setPreview(null);setImportStatus('')}}>Annuler l’import</button>
       </>}
     </section>}
     <section className="panel">
