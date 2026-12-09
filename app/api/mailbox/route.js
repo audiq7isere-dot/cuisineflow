@@ -39,10 +39,13 @@ export async function GET(request){
  }
  const messages=[];
  const count=client.mailbox.exists;
- if(count)for await(const m of client.fetch(Math.max(1,count-19)+':'+count,{uid:true,envelope:true,flags:true,bodyStructure:true})){
+ const q=(new URL(request.url).searchParams.get('q')||'').trim().slice(0,200);
+ const hits=q?await client.search({or:[{from:q},{to:q},{subject:q},{body:q}]},{uid:true}):null;
+ const range=q?(hits||[]).slice(-200):Math.max(1,count-19)+':'+count;
+ if(count&&(!q||range.length))for await(const m of client.fetch(range,{uid:true,envelope:true,flags:true,bodyStructure:true},{uid:!!q})){
  messages.push({id:'imap-'+m.uid,uid:m.uid,uidValidity:String(client.mailbox.uidValidity),from_address:m.envelope?.from?.map(a=>a.address).join(', '),subject:m.envelope?.subject,received_at:m.envelope?.date,read_at:m.flags?.has('\\Seen')?'read':null});
  }
- return Response.json({messages:messages.reverse()},{headers:{'Cache-Control':'no-store'}});
+ return Response.json({messages:messages.reverse(),truncated:!!q&&(hits||[]).length>200},{headers:{'Cache-Control':'no-store'}});
  }finally{lock.release()}
  }catch(e){const code=String(e.code||'UNKNOWN');const reason=e.authenticationFailed?'AUTH':(['ENOTFOUND','EAI_AGAIN','ECONNREFUSED','ETIMEDOUT','ECONNRESET','ETIMEOUT','CERT_HAS_EXPIRED','ERR_TLS_CERT_ALTNAME_INVALID','SELF_SIGNED_CERT_IN_CHAIN'].includes(code)?code:'UNKNOWN');console.warn('IMAP diagnostic',reason);return Response.json({error:'Connexion IMAP impossible. Diagnostic : '+reason},{status:502})}
  finally{client.close()}
@@ -70,4 +73,20 @@ export async function DELETE(request){
  }finally{lock.release()}
  }catch{return Response.json({error:'Déplacement vers la corbeille non confirmé. Synchronisez avant de réessayer.'},{status:502})}
  finally{client.close()}
+}
+
+export async function PATCH(request){
+ const account=await mailboxAccess(request);if(!account)return Response.json({error:'Accès messagerie refusé'},{status:403});
+ const body=await request.json().catch(()=>null);
+ if(!body||!Number.isSafeInteger(body.uid)||body.uid<1||!/^\d+$/.test(String(body.uidValidity))||typeof body.read!=='boolean')return Response.json({error:'Message invalide'},{status:400});
+ if(!account.imapPassword||!account.imapUser)return Response.json({error:'Boîte non configurée'},{status:503});
+ const client=new ImapFlow({host:process.env.IMAP_HOST,port:Number(process.env.IMAP_PORT||993),secure:true,auth:{user:account.imapUser,pass:account.imapPassword},logger:false,connectionTimeout:8000,greetingTimeout:8000,socketTimeout:15000});
+ try{await client.connect();const lock=await client.getMailboxLock('INBOX');try{
+ if(String(client.mailbox.uidValidity)!==String(body.uidValidity))return Response.json({error:'Synchronisez la boîte.'},{status:409});
+ const uid=String(body.uid);if(!await client.fetchOne(uid,{uid:true},{uid:true}))return Response.json({error:'Message introuvable'},{status:404});
+ const ok=body.read?await client.messageFlagsAdd(uid,['\\Seen'],{uid:true}):await client.messageFlagsRemove(uid,['\\Seen'],{uid:true});
+ if(!ok)return Response.json({error:'Modification non confirmée'},{status:502});
+ const check=await client.fetchOne(uid,{flags:true},{uid:true});if(!check||check.flags.has('\\Seen')!==body.read)return Response.json({error:'Statut non confirmé'},{status:502});
+ return Response.json({ok:true,read_at:body.read?'read':null});
+ }finally{lock.release()}}catch{return Response.json({error:'Modification IMAP impossible'},{status:502})}finally{client.close()}
 }
