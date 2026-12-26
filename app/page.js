@@ -152,7 +152,7 @@ function BekoInbox(){
  }
  function quoteButton(x){
   return <span style={{display:'inline-flex',gap:8,flexWrap:'wrap',alignItems:'center',margin:'8px 0'}}>
-   <button type="button" disabled={!!pending} onClick={()=>saveReceived(x)}>{pending===x.id?'Ouverture…':x.quote_id?'Ouvrir le devis':'Enregistrer en devis'}</button>
+   <button type="button" style={{background:'#087448',color:'#fff',fontWeight:700,padding:'12px 18px'}} disabled={!!pending} onClick={()=>saveReceived(x)}>{pending===x.id?'Ouverture…':x.quote_id?'Ouvrir le devis':'Enregistrer le devis'}</button>
    {saveError===x.id&&<small role="alert">Impossible d’ouvrir le devis. Réessayez ou actualisez la liste.</small>}
   </span>
  }
@@ -189,8 +189,12 @@ function BekoInbox(){
   <p role="status">{status}</p>
   {current&&<div key={current.id} style={{padding:12,border:'1px solid #bbb'}}>
     <strong>{current.customer} · {current.phone} · {current.pack_ref} · {eur(current.price_ttc*100)}</strong>
-    <button type="button" onClick={()=>{select(null);const u=new URL(location.href);u.searchParams.delete('bon');history.replaceState(null,'',u)}}>Fermer</button>
-    {image==='error'?<p>Document indisponible.</p>:image?<><a download={'Bon-'+current.pack_ref+'-'+current.id+'.jpg'} href={image}>Télécharger le bon signé</a><img style={{display:'block',width:'100%',maxWidth:850}} src={image} alt="Bon de commande signé"/>{quoteButton(current)}</>:<p>Chargement du bon…</p>}
+    <div style={{display:'flex',flexWrap:'wrap',alignItems:'center',gap:12,margin:'8px 0 14px'}}>
+     {quoteButton(current)}
+     {image&&image!=='error'&&<a download={'Bon-'+current.pack_ref+'-'+current.id+'.jpg'} href={image}>Télécharger le bon signé</a>}
+     <button type="button" className="secondary" onClick={()=>{select(null);const u=new URL(location.href);u.searchParams.delete('bon');history.replaceState(null,'',u)}}>Fermer</button>
+    </div>
+    {image==='error'?<p>Document indisponible.</p>:image?<><img style={{display:'block',width:'100%',maxWidth:850}} src={image} alt="Bon de commande signé"/>{quoteButton(current)}</>:<p>Chargement du bon…</p>}
   </div>}
   <div style={{maxHeight:320,overflow:'auto'}}>{list.map(x=><div key={x.id} style={{display:'flex',flexWrap:'wrap',gap:12,alignItems:'center',padding:10,borderBottom:'1px solid #ddd'}}>
    <time>{new Date(x.created_at).toLocaleString('fr-FR')}</time><strong>{x.customer}</strong><span>{x.phone}</span><span>{x.pack_ref} · {eur(x.price_ttc*100)}</span>
