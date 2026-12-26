@@ -72,7 +72,7 @@ return <div className="shell">{storeOwner&&leaveAlerts.length>0&&<div role="dial
 {tab==='Packs Beko'&&(storeOwner?<BekoInbox key={session.user.id}/>:null)}
 {tab==='Packs Beko'&&<PacksBeko onQuote={p=>{
  openQuote('new');setTab('Devis');
- setQ({...emptyQuote,total:String(p.price),packDesignation:'Pack cuisine Beko – '+p.name+' – Réf. '+p.ref+' – Hors pose et livraison',notes:'1 × Pack Beko janvier 2027 – '+p.name+' – Réf. '+p.ref+' – Hors pose et livraison. '+bekoURL+'#fiche/'+p.ref})
+ setQ({...emptyQuote,total:String(p.price),packDesignation:'Pack cuisine Beko – '+p.name+' – Réf. '+p.ref,notes:'1 × Pack Beko janvier 2027 – '+p.name+' – Réf. '+p.ref})
 }}/>}
 {tab==='Clients'&&<ClientsModule embedded/>}
 {tab==='Avis Google'&&storeOwner&&<GoogleReviews clients={(data.clients||[]).filter(c=>c.organization_id===ORG)} userId={session.user.id}/>}
