@@ -138,13 +138,31 @@ function PacksBeko({onQuote}){
  </section>
 }
 function BekoInbox(){
+ const [pending,setPending]=useState(null),[saveError,setSaveError]=useState(null);
+ async function saveReceived(x){
+  if(pending)return;
+  setPending(x.id);setSaveError(null);
+  try{
+   const {data:number,error}=await sb.rpc('save_received_beko_quote',{p_inbox:x.id});
+   if(error||!number)throw Error();
+   window.location.assign('/devis-edit?number='+encodeURIComponent(number));
+  }catch{
+   setSaveError(x.id);setPending(null)
+  }
+ }
+ function quoteButton(x){
+  return <span style={{display:'inline-flex',gap:8,flexWrap:'wrap',alignItems:'center',margin:'8px 0'}}>
+   <button type="button" disabled={!!pending} onClick={()=>saveReceived(x)}>{pending===x.id?'Ouverture…':x.quote_id?'Ouvrir le devis':'Enregistrer en devis'}</button>
+   {saveError===x.id&&<small role="alert">Impossible d’ouvrir le devis. Réessayez ou actualisez la liste.</small>}
+  </span>
+ }
  const [list,setList]=useState([]),[status,setStatus]=useState('Chargement…'),[current,select]=useState(null),[image,setImage]=useState(''),[limit,more]=useState(25),[revision,refresh]=useState(0);
  useEffect(()=>{
   let active=true;
   const id=new URLSearchParams(location.search).get('bon');
   async function loadInbox(){
    setStatus('Chargement…');
-   const cols='id,created_at,pack_ref,price_ttc,customer,phone';
+   const cols='id,created_at,pack_ref,price_ttc,customer,phone,quote_id';
    const {data,error}=await sb.from('beko_inbox').select(cols).order('created_at',{ascending:false}).limit(limit);
    if(!active)return;
    if(error){setStatus('Lecture impossible. Réessayez.');return}
@@ -172,11 +190,11 @@ function BekoInbox(){
   {current&&<div key={current.id} style={{padding:12,border:'1px solid #bbb'}}>
     <strong>{current.customer} · {current.phone} · {current.pack_ref} · {eur(current.price_ttc*100)}</strong>
     <button type="button" onClick={()=>{select(null);const u=new URL(location.href);u.searchParams.delete('bon');history.replaceState(null,'',u)}}>Fermer</button>
-    {image==='error'?<p>Document indisponible.</p>:image?<><a download={'Bon-'+current.pack_ref+'-'+current.id+'.jpg'} href={image}>Télécharger le bon signé</a><img style={{display:'block',width:'100%',maxWidth:850}} src={image} alt="Bon de commande signé"/></>:<p>Chargement du bon…</p>}
+    {image==='error'?<p>Document indisponible.</p>:image?<><a download={'Bon-'+current.pack_ref+'-'+current.id+'.jpg'} href={image}>Télécharger le bon signé</a><img style={{display:'block',width:'100%',maxWidth:850}} src={image} alt="Bon de commande signé"/>{quoteButton(current)}</>:<p>Chargement du bon…</p>}
   </div>}
   <div style={{maxHeight:320,overflow:'auto'}}>{list.map(x=><div key={x.id} style={{display:'flex',flexWrap:'wrap',gap:12,alignItems:'center',padding:10,borderBottom:'1px solid #ddd'}}>
    <time>{new Date(x.created_at).toLocaleString('fr-FR')}</time><strong>{x.customer}</strong><span>{x.phone}</span><span>{x.pack_ref} · {eur(x.price_ttc*100)}</span>
-   <button type="button" onClick={()=>{setImage('');select({...x})}}>Voir le bon</button>
+   <button type="button" onClick={()=>{setImage('');select({...x})}}>Voir le bon</button>{quoteButton(x)}
   </div>)}</div>
   {list.length===limit&&<button type="button" onClick={()=>more(x=>x+25)}>Voir les précédents</button>}
  </section>
